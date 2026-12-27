@@ -108,7 +108,7 @@ const ray=new T.Raycaster(),solids=()=>walls.map(w=>w.o);
 let st=[{mag:true,rack:false},{mag:true,rack:false}];
 function show(){guns().forEach(g=>{g.mag.visible=st[wi].mag&&wi===0;g.m4.visible=wi===1;g.m4.children[3].visible=st[wi].mag})}
 function eject(){const w=st[wi];if(!w.mag||state!=='jeu')return;w.mag=false;ammo=Math.min(ammo,w.rack?0:1);noise(.08,3000,.5);msg='Prends un chargeur à la ceinture';show()}
-function insert(){const w=st[wi];if(w.mag)return;w.mag=true;w.rack=!ammo;ammo+=W[wi].max;noise(.12,2000,.7);msg=w.rack?'Tire la culasse':'Chargé';show()}
+function insert(){const w=st[wi];if(w.mag)return;buzz('left',.7,60);w.mag=true;w.rack=!ammo;ammo+=W[wi].max;noise(.12,2000,.7);msg=w.rack?'Tire la culasse':'Chargé';show()}
 function rack(){if(!st[wi].rack)return;st[wi].rack=false;noise(.1,4500,.8);setTimeout(()=>noise(.07,2500,.8),130);msg='Prêt'}
 function reload(){const w=st[wi];if(!w.mag)insert();else if(w.rack)rack();else if(ammo<W[wi].max)eject()}
 function hand(p,side){const h=new T.Group();p.add(h);const skin=0x1f2226;box(.075,.035,.08,skin,0,0,0,h);
@@ -122,13 +122,18 @@ function grab(c){if(c.gun){eject();return}const p=c.getWorldPosition(V()),gunC=c
 if(st[wi].rack&&gunC&&p.distanceTo(gunC.getWorldPosition(V()))<.2){rack();return}
 if(pouches.some(o=>o.getWorldPosition(V()).distanceTo(p)<.22)){c.held2=box(.028,.13,.045,0x3c3f45,0,-.01,-.04,c);noise(.05,1500,.4)}}
 function release(c){if(c.held2){c.remove(c.held2);c.held2=null}}
+const bits=[],bitGeo=new T.BoxGeometry(.015,.015,.03);
+function bit(p,c,v,t){const m=add(bitGeo,new T.MeshBasicMaterial({color:c}),p.x,p.y,p.z);bits.push({m,v,t})}
+function burst(p,c){for(let i=0;i<8;i++)bit(p,c,V().set(Math.random()-.5,Math.random(),Math.random()-.5).multiplyScalar(3),.35)}
+function buzz(hand,force,ms){const ses=R.xr.getSession();if(ses)for(const i of ses.inputSources){const h=i.handedness===hand&&i.gamepad&&i.gamepad.hapticActuators;if(h&&h[0]&&h[0].pulse)h[0].pulse(force,ms)}}
+function casing(gun){const p=gun.getWorldPosition(V()),q=gun.getWorldQuaternion(new T.Quaternion());bit(p,0xd4a017,V().set(1.2,1.4,0).applyQuaternion(q),.6)}
 function fire(src,gun){audio();if(state!=='jeu'){reset();return}
 if(reloading>0||prep>0)return;if(!ammo||st[wi].rack){noise(.04,5000,.3);msg=st[wi].rack?'Tire la culasse':'Vide : éjecte le chargeur';return}
-ammo--;noise(.28,W[wi].v,1);gun.flash.visible=true;setTimeout(()=>gun.flash.visible=false,50);
+ammo--;noise(.28,W[wi].v,1);buzz('right',wi?.6:.9,wi?40:70);casing(gun);gun.flash.visible=true;setTimeout(()=>gun.flash.visible=false,50);
 const o=src.getWorldPosition(V()),d=V().set(0,0,-1).applyQuaternion(src.getWorldQuaternion(new T.Quaternion()));
 ray.set(o,d);const h=ray.intersectObjects([...solids(),...foes,...(hostage?[hostage]:[])],true).find(i=>i.object.type==='Mesh'&&i.object.material.type!=='MeshBasicMaterial');
 tracer(o.clone().addScaledVector(d,.3),h?h.point:o.clone().addScaledVector(d,30));
-const u=h&&h.object.userData;if(!u)return;
+if(h)burst(h.point,0xffd27a);const u=h&&h.object.userData;if(!u)return;
 if(u.plank){noise(.1,900,.7);if(--u.plank.hp<=0){S.remove(u.plank.o);walls.splice(walls.indexOf(u.plank),1)}}
 else if(u.hostage){state='fin';msg='Tu as touché l’otage.'}
 else if(u.g&&foes.includes(u.g)){beep(u.head?1500:900,.07,u.head?1500:900);damage(u.g,u.head?2:1,u.head)}}
@@ -156,6 +161,7 @@ function free(x,z){return!walls.some(w=>Math.abs(x-w.x)<w.w/2+.3&&Math.abs(z-w.z
 R.setAnimationLoop(t=>{const dt=Math.min((t-last)/1000,.05);last=t;
 hurt.material.opacity=Math.max(0,hurt.material.opacity-dt);for(let i=dead.length;i--;){const d=dead[i];d.g.rotation.x=Math.max(-1.55,d.g.rotation.x-5*dt);if((d.t-=dt)<0){S.remove(d.g);dead.splice(i,1)}}
 if(state==='fin'&&score>best){best=score;try{localStorage.setItem('best',best)}catch(e){}}
+for(let i=bits.length;i--;){const b=bits[i];b.v.y-=9*dt;b.m.position.addScaledVector(b.v,dt);if((b.t-=dt)<0){S.remove(b.m);b.m.material.dispose();bits.splice(i,1)}}
 for(let i=tracers.length;i--;){if((tracers[i].t-=dt)<0){S.remove(tracers[i].l);tracers[i].l.geometry.dispose();tracers.splice(i,1)}}
 if(state==='jeu'){if(reloading>0&&(reloading-=dt)<=0){ammo=W[wi].max;msg='Chargeur plein'}
 let f=(keys.KeyW||0)-(keys.KeyS||0),s=(keys.KeyD||0)-(keys.KeyA||0),ax=0;
@@ -173,7 +179,7 @@ const me=C.getWorldPosition(V());
 for(const g of prep>0||stun>0?[]:foes){const from=g.position.clone().setY(1.4),d=me.clone().sub(from),n=d.length();d.normalize();ray.set(from,d);const w=ray.intersectObjects(solids())[0];
 if(n<14&&(!w||w.distance>n)){g.rotation.y=Math.atan2(d.x,d.z);g.wait-=dt;if(n>4){const v=(.7+level*.15)*dt,x=g.position.x+d.x*v,z=g.position.z+d.z*v;if(free(x,z)){g.position.x=x;g.position.z=z}}if(g.wait<=0){g.wait=(1.4+Math.random())/(1+level*.1);noise(.25,1800,Math.max(.15,1-n/15));g.gun.flash.visible=true;setTimeout(()=>g.gun.flash.visible=false,60);
 const hit=Math.random()<.45;tracer(from.clone().addScaledVector(d,.7),hit?me.clone().setY(me.y-.3):me.clone().add(V().set(.5,.2,.3)));
-if(hit){life-=Math.round((g.boss?20:10)*(shield>0?.3:1));hurt.material.opacity=.45;msg='Touché ! À couvert !';noise(.2,300,1);if(life<=0){state='fin';msg='Tu es à terre.'}}}}else g.wait=1}}
+if(hit){life-=Math.round((g.boss?20:10)*(shield>0?.3:1));hurt.material.opacity=.45;buzz('left',1,150);buzz('right',1,150);msg='Touché ! À couvert !';noise(.2,300,1);if(life<=0){state='fin';msg='Tu es à terre.'}}}}else g.wait=1}}
 const txt=`Vie ${Math.max(life,0)} | Balles ${ammo}/${W[wi].max} ${W[wi].n} | Vague ${level} | Ennemis ${foes.length} | ${AG[agent]} ${uses} | ${Math.ceil(clock)} s | Score ${score}`,m=msg+(state==='fin'?' Record : '+Math.max(best,score)+'. Tire pour recommencer.':'');
 if(txt+m!==shown){shown=txt+m;document.getElementById('ui').textContent=txt+' — '+m;const g=hud.getContext('2d');g.clearRect(0,0,1024,160);g.fillStyle='#000a';g.fillRect(0,0,1024,160);g.fillStyle='#fff';g.textAlign='center';g.font='44px sans-serif';g.fillText(txt,512,62,1000);g.font='34px sans-serif';g.fillText(m,512,125,1000);htex.needsUpdate=true}
 R.render(S,C)});
